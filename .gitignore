@@ -1,0 +1,10 @@
+target/
+bin/
+obj/
+/Release/
+*.dll
+*.pdb
+*.png
+.vs/
+*.user
+/References/

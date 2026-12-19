@@ -1,0 +1,10 @@
+Backups/
+Release/
+**/bin/
+**/obj/
+**/target/
+*.csproj
+*.xml
+*.props
+*.targets
+*.config
