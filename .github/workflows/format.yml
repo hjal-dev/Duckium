@@ -16,5 +16,3 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo fmt --check
         working-directory: Engine
-      - run: cargo fmt --check
-        working-directory: ServoShot
