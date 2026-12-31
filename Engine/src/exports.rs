@@ -22,7 +22,7 @@ pub unsafe extern "C" fn duckium_start(url: *const c_char, width: i32, height: i
     let url = match Url::parse(&url_text) {
         Ok(url) => url,
         Err(error) => {
-            set_error(format!("bad url {}: {}", url_text, error));
+            set_error(format!("the page address isn't valid: {error}"));
             return 0;
         }
     };

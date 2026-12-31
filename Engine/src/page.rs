@@ -124,7 +124,7 @@ fn handle(webview: &WebView, command: Command) {
         Command::Resize(width, height) => webview.resize(PhysicalSize { width, height }),
         Command::Load(url) => match Url::parse(&url) {
             Ok(url) => webview.load(url),
-            Err(error) => set_error(format!("bad url {}: {}", url, error)),
+            Err(error) => set_error(format!("the page address isn't valid: {error}")),
         },
         Command::Script(script) => webview.evaluate_javascript(script, |_| {}),
         Command::MouseMove(x, y) => {
@@ -255,7 +255,7 @@ pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands
                             }
                         }
                     }
-                    Err(error) => set_error(format!("bad url {}: {}", address, error)),
+                    Err(error) => set_error(format!("the page address isn't valid: {error}")),
                 },
                 command => {
                     if let Command::Resize(width, height) = &command {

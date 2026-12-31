@@ -39,7 +39,7 @@ namespace Duckium
             _loadTried = true;
             if (!Installed)
             {
-                LoadError = "not installed: " + DllPath;
+                LoadError = "Duckium.dll is missing. Reinstall Duckium";
                 return false;
             }
 

@@ -255,7 +255,7 @@ namespace Duckium
                 }
                 catch (Exception error)
                 {
-                    DuckiumPlugin.Log.LogWarning("bad Duckium message " + json + ": " + error.Message);
+                    DuckiumPlugin.Log.LogWarning("the page sent a message Duckium couldn't read: " + error.Message);
                     continue;
                 }
 
