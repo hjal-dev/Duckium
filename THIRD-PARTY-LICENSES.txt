@@ -259,6 +259,7 @@ miniz_oxide 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_
 miniz_oxide 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
 mio 1.2.6 | MIT | https://github.com/tokio-rs/mio
 moxcms 0.8.2 | BSD-3-Clause OR Apache-2.0 | https://github.com/awxkee/moxcms.git
+mozangle 0.5.5 | BSD-3-Clause | https://github.com/servo/mozangle
 mozjs 0.28.0 | MPL-2.0 | https://github.com/servo/mozjs/
 mozjs_collator_glue 153.8.0 | MPL-2.0 | https://github.com/servo/mozjs
 mozjs_icu_collator 153.8.0 | Unicode-3.0 | https://github.com/servo/mozjs

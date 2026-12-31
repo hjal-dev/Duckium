@@ -1,12 +1,16 @@
+use std::collections::VecDeque;
 use std::ffi::{CStr, c_char};
+use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
 
 use url::Url;
 
+use crate::failure::catch;
 use crate::page::run;
 use crate::state::{
-    CURSOR, Command, FRAME, FRAME_CALLBACKS, FRAME_COUNT, LAST_ERROR, MESSAGES, RUNNING, Running, SCALE_BITS, STATUS, send, set_error,
+    CURSOR, Command, FRAME, FRAME_CALLBACKS, FRAME_COUNT, LAST_ERROR, MESSAGES, RELOAD_COUNT, RUNNING, Running, SCALE_BITS, STATUS,
+    WARNINGS, send, set_error,
 };
 
 unsafe fn read_text(text: *const c_char) -> String {
@@ -45,11 +49,12 @@ pub unsafe extern "C" fn duckium_start(url: *const c_char, width: i32, height: i
     let (commands, inbox) = channel::<Command>();
     let waker_commands = commands.clone();
     let spawned = std::thread::Builder::new().name("Duckium".to_string()).stack_size(8 * 1024 * 1024).spawn(move || {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let result = catch(|| {
             run(url, width as u32, height as u32, game_frames != 0, waker_commands, inbox);
-        }));
-        if result.is_err() {
-            set_error("Duckium thread panicked".to_string());
+            Ok(())
+        });
+        if let Err(error) = result {
+            set_error(format!("Duckium thread panicked: {error}"));
             STATUS.store(-1, Ordering::Release);
         }
     });
@@ -83,6 +88,11 @@ pub extern "C" fn duckium_status() -> i32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn duckium_reload_count() -> u32 {
+    RELOAD_COUNT.load(Ordering::Acquire)
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn duckium_cursor() -> i32 {
     CURSOR.load(Ordering::Acquire)
 }
@@ -105,7 +115,9 @@ pub extern "C" fn duckium_resize(width: i32, height: i32) {
 pub unsafe extern "C" fn duckium_load(url: *const c_char) {
     let url = unsafe { read_text(url) };
     STATUS.store(1, Ordering::Release);
-    send(Command::Load(url));
+    if !send(Command::Load(url)) {
+        STATUS.store(-1, Ordering::Release);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -190,20 +202,45 @@ pub unsafe extern "C" fn duckium_frame_texture(name: *mut u16, capacity: i32, wi
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn duckium_next_message(buffer: *mut u16, capacity: i32) -> i32 {
-    let mut messages = match MESSAGES.lock() {
-        Ok(messages) => messages,
-        Err(_) => return 0,
-    };
-    let message = match messages.front() {
-        Some(message) => message.clone(),
-        None => return 0,
-    };
-    let written = write_utf16(&message, buffer, capacity);
+pub extern "C" fn duckium_use_cpu_output() {
+    if !crate::state::CPU_OUTPUT.swap(true, Ordering::AcqRel) {
+        send(Command::UseCpuOutput);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duckium_copy_pixels(pixels: *mut u8, width: i32, height: i32, sequence: u64) -> u64 {
+    let Ok(frame) = FRAME.lock() else { return 0 };
+    if pixels.is_null()
+        || frame.pixels.is_empty()
+        || frame.width as i32 != width
+        || frame.height as i32 != height
+        || frame.sequence == sequence
+    {
+        return 0;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(frame.pixels.as_ptr(), pixels, frame.pixels.len()) };
+    frame.sequence
+}
+
+fn next_text(queue: &Mutex<VecDeque<String>>, buffer: *mut u16, capacity: i32) -> i32 {
+    let Ok(mut texts) = queue.lock() else { return 0 };
+    let Some(text) = texts.front() else { return 0 };
+    let written = write_utf16(text, buffer, capacity);
     if written >= 0 {
-        messages.pop_front();
+        texts.pop_front();
     }
     written
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duckium_next_message(buffer: *mut u16, capacity: i32) -> i32 {
+    next_text(&MESSAGES, buffer, capacity)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn duckium_next_warning(buffer: *mut u16, capacity: i32) -> i32 {
+    next_text(&WARNINGS, buffer, capacity)
 }
 
 #[unsafe(no_mangle)]

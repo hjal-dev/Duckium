@@ -1,13 +1,31 @@
 param(
     [string]$Version = '1.0.0',
     [string]$Engine = 'H:\DevTools\duckium-target\release\duckium.dll',
-    [string]$OutDir = (Join-Path $PSScriptRoot 'Release')
+    [string]$OutDir = (Join-Path $PSScriptRoot 'Release'),
+    [string]$AngleDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Engine)) {
     throw "duckium.dll not found at $Engine. Build it first: cd Engine; cargo build --release --lib"
 }
+$angleFiles = @('libEGL.dll', 'libGLESv2.dll')
+if (-not $AngleDirectory) {
+    $build = Join-Path (Split-Path -Parent $Engine) 'build'
+    $AngleDirectory = Get-ChildItem -Path "$build\mozangle-*\out", "$build\mozangle\*\out" -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'libEGL.dll') } |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $AngleDirectory) {
+    throw 'Set -AngleDirectory to the folder containing libEGL.dll and libGLESv2.dll.'
+}
+foreach ($file in $angleFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $AngleDirectory $file) -PathType Leaf)) {
+        throw "$file was not found in $AngleDirectory."
+    }
+}
+
 dotnet build (Join-Path $PSScriptRoot 'Unity\Duckium.Unity.csproj') -c Release -v q -nologo | Out-Host
 if ($LASTEXITCODE -ne 0) {
     throw 'build failed'
@@ -63,6 +81,10 @@ $plugin = Join-Path $stage 'BepInEx\plugins\Duckium'
 New-Item -ItemType Directory -Force $plugin | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'Unity\bin\Release\Duckium.Unity.dll') $plugin
 Copy-Item $Engine (Join-Path $plugin 'Duckium.dll')
+foreach ($file in $angleFiles) {
+    Copy-Item -LiteralPath (Join-Path $AngleDirectory $file) -Destination $plugin
+}
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ANGLE-NOTICES.txt') -Destination $plugin
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $plugin
 Copy-Item -LiteralPath $noticeFile -Destination $plugin
 @(
@@ -79,7 +101,7 @@ foreach ($dependency in $dependencyDirs.GetEnumerator()) {
         if ([Array]::IndexOf([IO.File]::ReadAllBytes($file.FullName), [byte]0) -ge 0) {
             continue
         }
-        $relative = [IO.Path]::GetRelativePath($dependency.Value, $file.FullName)
+        $relative = $file.FullName.Substring($dependency.Value.Length + 1)
         $target = Join-Path $plugin "third-party-notices\$($dependency.Key)\$relative"
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
         Copy-Item -LiteralPath $file.FullName -Destination $target

@@ -92,6 +92,7 @@ namespace Duckium
             }
             catch (Exception error)
             {
+                Dispose();
                 LastError = error.GetType().Name + ": " + error.Message;
                 return false;
             }

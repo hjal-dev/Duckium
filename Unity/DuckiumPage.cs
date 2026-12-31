@@ -72,10 +72,14 @@ namespace Duckium
 
         private int _width;
         private int _height;
+        private uint _reloadCount;
         private bool _loadReported;
         private float _loadedAt;
         private Texture2D _probe;
         private GpuTexture _gpu;
+        private Texture2D _cpuTexture;
+        private byte[] _pixels;
+        private ulong _pixelSequence;
         private string _textureName;
         private string _textureError;
         private readonly ScrollEaser _easer = new ScrollEaser();
@@ -103,6 +107,7 @@ namespace Duckium
             _probe.Apply();
 
             DuckiumNative.duckium_set_scale(Scale);
+            _reloadCount = DuckiumNative.duckium_reload_count();
 
             if (DuckiumNative.Started)
             {
@@ -147,6 +152,14 @@ namespace Duckium
             }
 
             DuckiumNative.duckium_begin_frame();
+            LogWarnings();
+
+            uint reloadCount = DuckiumNative.duckium_reload_count();
+            if (reloadCount != _reloadCount)
+            {
+                _reloadCount = reloadCount;
+                _loadReported = false;
+            }
 
             int status = DuckiumNative.duckium_status();
             if (status < 0)
@@ -168,7 +181,7 @@ namespace Duckium
             UpdateTexture();
             ReadMessages();
 
-            if (_loadReported && _textureName == null && Time.unscaledTime - _loadedAt > PICTURE_TIMEOUT_SECONDS)
+            if (_loadReported && _textureName == null && _cpuTexture == null && Time.unscaledTime - _loadedAt > PICTURE_TIMEOUT_SECONDS)
             {
                 Fail("no picture from the graphics card: " + (_textureError ?? DuckiumNative.LastError()));
                 return;
@@ -195,6 +208,11 @@ namespace Duckium
             int width;
             int height;
             int length = DuckiumNative.duckium_frame_texture(_nameBuffer, _nameBuffer.Length, out width, out height);
+            if (length == 0 && width > 0 && height > 0)
+            {
+                UpdateCpuTexture(width, height);
+                return;
+            }
             if (length <= 0)
             {
                 return;
@@ -212,7 +230,8 @@ namespace Duckium
                 if (gpu.LastError != _textureError)
                 {
                     _textureError = gpu.LastError;
-                    DuckiumPlugin.Log.LogWarning("frame not shown yet: " + gpu.LastError);
+                    DuckiumPlugin.Log.LogWarning("Shared texture unavailable, switching to CPU upload: " + gpu.LastError);
+                    DuckiumNative.duckium_use_cpu_output();
                 }
                 return;
             }
@@ -243,6 +262,58 @@ namespace Duckium
             }
             return true;
         }
+
+        private void UpdateCpuTexture(int width, int height)
+        {
+            int length = checked(width * height * 4);
+            if (_pixels == null || _pixels.Length != length)
+            {
+                _pixels = new byte[length];
+            }
+
+            ulong sequence = DuckiumNative.duckium_copy_pixels(_pixels, width, height, _pixelSequence);
+            if (sequence == 0)
+            {
+                return;
+            }
+            _pixelSequence = sequence;
+
+            if (_cpuTexture == null || _cpuTexture.width != width || _cpuTexture.height != height)
+            {
+                if (_cpuTexture != null)
+                {
+                    Destroy(_cpuTexture);
+                }
+                _cpuTexture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                View.texture = _cpuTexture;
+                if (_gpu != null)
+                {
+                    _gpu.Dispose();
+                    _gpu = null;
+                }
+            }
+            _cpuTexture.LoadRawTextureData(_pixels);
+            _cpuTexture.Apply(false);
+        }
+
+        private static void LogWarnings()
+        {
+            while (true)
+            {
+                string warning = DuckiumNative.ReadText(
+                    delegate(char[] buffer, int capacity)
+                    {
+                        return DuckiumNative.duckium_next_warning(buffer, capacity);
+                    }
+                );
+                if (warning == null)
+                {
+                    return;
+                }
+                DuckiumPlugin.Log.LogWarning(warning);
+            }
+        }
+
         private void ReadMessages()
         {
             while (true)
@@ -412,6 +483,12 @@ namespace Duckium
             {
                 _gpu.Dispose();
                 _gpu = null;
+            }
+
+            if (_cpuTexture != null)
+            {
+                Destroy(_cpuTexture);
+                _cpuTexture = null;
             }
 
             if (_probe != null)

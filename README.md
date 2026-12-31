@@ -19,18 +19,19 @@ An in-game browser written in Rust and powered by [Servo](https://github.com/ser
 
 ## Features
 
-- Ships as one engine DLL and one BepInEx plugin
+- Ships as one BepInEx plugin and its engine files
 - Runs inside the game and draws a new frame for every game frame
-- Shares the rendered page with Unity through DirectX 11
+- Shares the rendered page with Unity through DirectX 11, and falls back to ANGLE where that isn't supported, for example on Proton
 - Mouse, keyboard, scrolling, clipboard, and messages from the page to your mod
 
 ## Installation
 
-Unzip `Duckium-<version>.zip` into your SPT folder. Keep both DLLs together:
+Unzip `Duckium-<version>.zip` into your SPT folder. Keep these four DLLs together:
 
 - `BepInEx/plugins/Duckium/Duckium.Unity.dll`
 - `BepInEx/plugins/Duckium/Duckium.dll`
-
+- `BepInEx/plugins/Duckium/libEGL.dll`
+- `BepInEx/plugins/Duckium/libGLESv2.dll`
 
 ## Quick start
 
@@ -65,7 +66,7 @@ Destroy the object to close the page.
 | `DuckiumPage.IsInstalled` | `true` if `Duckium.dll` is there |
 | `DuckiumPage.IsInUse` | `true` while any mod has a page open |
 | `Begin(url, width, height)` | Opens the page. `false` if it couldn't, see `FailReason` |
-| `Loaded` | Called once the page has loaded |
+| `Loaded` | Called once the page has loaded, and again if Duckium has to reload it with ANGLE |
 | `Message` | Called with a name and an optional text when the page sends something |
 | `RunScript(text)` | Runs JavaScript in the page |
 | `Scale` | Makes the page bigger without losing sharpness. Set it before `Begin`, `1` by default |
@@ -93,6 +94,8 @@ window.duckium.send('Buy', '5');
 
 `Begin` returns `false` on startup failure. Check `Failed` after opening and show `FailReason` if it stops. For bug reports, include `BepInEx/LogOutput.log`.
 
+If the graphics driver can't share pages with the game, Duckium logs a warning, reloads the page with ANGLE and keeps using it until the game is restarted. This uses more CPU. To test ANGLE yourself, set the environment variable `DUCKIUM_FORCE_ANGLE` to `1` before you start the game.
+
 ## Safety
 
 **Only open pages you trust.** Duckium accepts every HTTPS certificate, because SPT servers make their own. Don't use it for logins or pages from the internet.
@@ -118,7 +121,8 @@ The plugin needs the .NET SDK and your game's DLLs in one folder:
 dotnet build Unity -c Release -p:GameReferences="E:\path\to\References"
 ```
 
-`Build-Release.ps1 -Engine <path to duckium.dll>` makes the zip and names the file `Duckium.dll`.
+`Build-Release.ps1 -Engine <path to duckium.dll>` makes the zip and names the file `Duckium.dll`. It takes the two ANGLE DLLs from
+the same Cargo build, or from `-AngleDirectory`.
 
 ## Licence
 

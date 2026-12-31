@@ -14,7 +14,10 @@ use servo::{
 use url::Url;
 
 use crate::context::DuckiumContext;
-use crate::state::{CURSOR, Command, FRAME, FRAME_CALLBACKS, FRAME_COUNT, MESSAGES, STATUS, page_scale, set_error};
+use crate::failure::remember_panic_places;
+use crate::state::{
+    CURSOR, Command, FRAME, FRAME_CALLBACKS, FRAME_COUNT, MESSAGES, RELOAD_COUNT, STATUS, add_warning, page_scale, set_error,
+};
 
 const BLANK_PAGE: &str = "about:blank";
 const OPEN_PAGE_WAIT: Duration = Duration::from_millis(8);
@@ -56,12 +59,11 @@ impl WebViewDelegate for Delegate {
     fn notify_new_frame_ready(&self, webview: WebView) {
         webview.paint();
         servo::RenderingContext::present(&*self.context);
-        let error = self.context.take_error();
-        if !error.is_empty() {
-            set_error(error);
-        }
         let (width, height) = self.context.output_size();
-        if let Ok(mut frame) = FRAME.lock() {
+        if width > 0
+            && let Ok(mut frame) = FRAME.lock()
+            && frame.pixels.is_empty()
+        {
             frame.name = self.context.output_name();
             frame.width = width;
             frame.height = height;
@@ -122,7 +124,7 @@ fn button_from(button: i32) -> MouseButton {
 
 fn handle(webview: &WebView, command: Command) {
     match command {
-        Command::Wake | Command::Stop => {}
+        Command::Wake | Command::UseCpuOutput | Command::Stop => {}
         Command::Resize(width, height) => webview.resize(PhysicalSize { width, height }),
         Command::Load(url) => match Url::parse(&url) {
             Ok(url) => webview.load(url),
@@ -179,6 +181,9 @@ fn make_context(opened: u32, size: PhysicalSize<u32>, game_frames: bool) -> Resu
 fn close_page() {
     if let Ok(mut frame) = FRAME.lock() {
         frame.name.clear();
+        frame.pixels = Vec::new();
+        frame.width = 0;
+        frame.height = 0;
     }
     if let Ok(mut callbacks) = FRAME_CALLBACKS.lock() {
         callbacks.clear();
@@ -190,6 +195,7 @@ fn close_page() {
 }
 
 pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands: Sender<Command>, inbox: Receiver<Command>) {
+    remember_panic_places();
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     STATUS.store(1, Ordering::Release);
 
@@ -222,6 +228,7 @@ pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands
         webview.set_focused(true);
         webview
     };
+    let mut requested = url.clone();
     let mut webview = context.as_ref().map(|context| open(url, context));
 
     loop {
@@ -239,6 +246,12 @@ pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands
         for command in waiting {
             match command {
                 Command::Stop => stop = true,
+                Command::UseCpuOutput => {
+                    if let (Some(webview), Some(context)) = (&webview, &context) {
+                        let delegate = Delegate { context: context.clone() };
+                        delegate.notify_new_frame_ready(webview.clone());
+                    }
+                }
                 Command::Load(address) if address == BLANK_PAGE => {
                     webview = None;
                     context = None;
@@ -249,6 +262,7 @@ pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands
                         opened += 1;
                         match make_context(opened, size, game_frames) {
                             Ok(made) => {
+                                requested = url.clone();
                                 webview = Some(open(url, &made));
                                 context = Some(made);
                             }
@@ -274,6 +288,33 @@ pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands
             break;
         }
         servo.spin_event_loop();
+
+        let Some(failed) = context.take_if(|context| context.failure().is_some()) else { continue };
+        let failure = failed.failure().unwrap_or_default();
+        let address = webview.take().and_then(|webview| webview.url()).unwrap_or_else(|| requested.clone());
+        let used_angle = failed.uses_angle();
+        drop(failed);
+        close_page();
+        if used_angle {
+            set_error(failure);
+            STATUS.store(-1, Ordering::Release);
+            continue;
+        }
+
+        opened += 1;
+        match make_context(opened, size, game_frames) {
+            Ok(made) => {
+                add_warning(format!("Switched to ANGLE and reloaded the page. {failure}"));
+                STATUS.store(1, Ordering::Release);
+                RELOAD_COUNT.fetch_add(1, Ordering::AcqRel);
+                webview = Some(open(address, &made));
+                context = Some(made);
+            }
+            Err(error) => {
+                set_error(format!("{failure}. {error}"));
+                STATUS.store(-1, Ordering::Release);
+            }
+        }
     }
 
     drop(webview);

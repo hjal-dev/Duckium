@@ -3208,6 +3208,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mozangle"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "298bc7f83d5cca3789e47779e92cda492b75f11e03995bf558475bd9df2f639b"
+dependencies = [
+ "bindgen",
+ "cc",
+ "gl_generator",
+ "libz-sys",
+ "walkdir",
+]
+
+[[package]]
 name = "mozjs"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6862,6 +6875,7 @@ dependencies = [
  "glow",
  "libc",
  "log",
+ "mozangle",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
