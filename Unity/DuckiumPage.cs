@@ -200,12 +200,12 @@ namespace Duckium
                 return;
             }
 
-            string name = new string(_nameBuffer, 0, length);
-            if (name == _textureName)
+            if (IsCurrentTexture(length))
             {
                 return;
             }
 
+            string name = new string(_nameBuffer, 0, length);
             GpuTexture gpu = new GpuTexture();
             if (!gpu.TryOpen(_probe, name, width, height))
             {
@@ -227,6 +227,22 @@ namespace Duckium
             View.texture = gpu.Texture;
         }
 
+        private bool IsCurrentTexture(int length)
+        {
+            if (_textureName == null || _textureName.Length != length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < length; i++)
+            {
+                if (_textureName[i] != _nameBuffer[i])
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
         private void ReadMessages()
         {
             while (true)

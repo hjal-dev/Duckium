@@ -17,6 +17,8 @@ use crate::context::DuckiumContext;
 use crate::state::{CURSOR, Command, FRAME, FRAME_CALLBACKS, FRAME_COUNT, MESSAGES, STATUS, page_scale, set_error};
 
 const BLANK_PAGE: &str = "about:blank";
+const OPEN_PAGE_WAIT: Duration = Duration::from_millis(8);
+const CLOSED_PAGE_WAIT: Duration = Duration::from_millis(250);
 const MESSAGE_PREFIX: &str = "\u{1}duckium:";
 
 const BRIDGE_SCRIPT: &str = "(function () { if (window.duckium) { return; } window.duckium = { send: function (name, arg) { console.log('\\u0001duckium:' + JSON.stringify(arg === undefined ? [name] : [name, arg])); } }; })();";
@@ -225,7 +227,8 @@ pub(crate) fn run(url: Url, width: u32, height: u32, game_frames: bool, commands
     loop {
         let mut stop = false;
         let mut waiting = Vec::new();
-        match inbox.recv_timeout(Duration::from_millis(8)) {
+        let wait = if webview.is_some() { OPEN_PAGE_WAIT } else { CLOSED_PAGE_WAIT };
+        match inbox.recv_timeout(wait) {
             Ok(command) => waiting.push(command),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => stop = true,
