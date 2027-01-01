@@ -4,7 +4,7 @@
     <AssemblyName>Duckium.Unity</AssemblyName>
     <RootNamespace>Duckium</RootNamespace>
     <LangVersion>latest</LangVersion>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GameReferences Condition="'$(GameReferences)' == '' and Exists('..\References')">..\References</GameReferences>
     <GameReferences Condition="'$(GameReferences)' == '' and Exists('..\..\ExpansionStore\References')">..\..\ExpansionStore\References</GameReferences>

@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '1.0.0',
+    [string]$Version = '1.0.1',
     [string]$Engine = 'H:\DevTools\duckium-target\release\duckium.dll',
     [string]$OutDir = (Join-Path $PSScriptRoot 'Release'),
     [string]$AngleDirectory

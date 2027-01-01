@@ -7,7 +7,7 @@ namespace Duckium
     public class DuckiumPlugin : BaseUnityPlugin
     {
         public const string GUID = "com.hj.duckium";
-        public const string VERSION = "1.0.0";
+        public const string VERSION = "1.0.1";
 
         internal static ManualLogSource Log;
 
