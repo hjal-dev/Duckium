@@ -69,8 +69,10 @@ foreach ($line in $dependencyLines) {
 
 $old = Join-Path $OutDir ('old\' + (Get-Date -Format 'yyyy-MM-dd_HHmmss'))
 $stage = Join-Path $OutDir 'staging'
+$licenseStage = Join-Path $OutDir 'staging-licenses'
 $zip = Join-Path $OutDir "Duckium-$Version.zip"
-foreach ($path in @($stage, $zip)) {
+$licenseZip = Join-Path $OutDir "Duckium-$Version-licenses.zip"
+foreach ($path in @($stage, $licenseStage, $zip, $licenseZip)) {
     if (Test-Path $path) {
         New-Item -ItemType Directory -Force $old | Out-Null
         Move-Item $path $old
@@ -78,20 +80,20 @@ foreach ($path in @($stage, $zip)) {
 }
 
 $plugin = Join-Path $stage 'BepInEx\plugins\Duckium'
-New-Item -ItemType Directory -Force $plugin | Out-Null
+New-Item -ItemType Directory -Force $plugin, $licenseStage | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'Unity\bin\Release\Duckium.Unity.dll') $plugin
 Copy-Item $Engine (Join-Path $plugin 'Duckium.dll')
 foreach ($file in $angleFiles) {
     Copy-Item -LiteralPath (Join-Path $AngleDirectory $file) -Destination $plugin
 }
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ANGLE-NOTICES.txt') -Destination $plugin
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $plugin
-Copy-Item -LiteralPath $noticeFile -Destination $plugin
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ANGLE-NOTICES.txt') -Destination $licenseStage
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination $licenseStage
+Copy-Item -LiteralPath $noticeFile -Destination $licenseStage
 @(
     'Duckium source: https://github.com/hjal-dev/Duckium'
     'Servo source: https://github.com/servo/servo'
     'See THIRD-PARTY-LICENSES.txt for dependency versions and upstream source links.'
-) | Set-Content -LiteralPath (Join-Path $plugin 'SOURCE.txt') -Encoding utf8
+) | Set-Content -LiteralPath (Join-Path $licenseStage 'SOURCE.txt') -Encoding utf8
 
 foreach ($dependency in $dependencyDirs.GetEnumerator()) {
     foreach ($file in Get-ChildItem -LiteralPath $dependency.Value -Recurse -File) {
@@ -102,7 +104,7 @@ foreach ($dependency in $dependencyDirs.GetEnumerator()) {
             continue
         }
         $relative = $file.FullName.Substring($dependency.Value.Length + 1)
-        $target = Join-Path $plugin "third-party-notices\$($dependency.Key)\$relative"
+        $target = Join-Path $licenseStage "third-party-notices\$($dependency.Key)\$relative"
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target)) | Out-Null
         Copy-Item -LiteralPath $file.FullName -Destination $target
     }
@@ -111,13 +113,17 @@ foreach ($dependency in $dependencyDirs.GetEnumerator()) {
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
-try {
-    foreach ($file in Get-ChildItem $stage -Recurse -File) {
-        $name = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
-        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+foreach ($package in @(@($stage, $zip), @($licenseStage, $licenseZip))) {
+    $source = $package[0]
+    $target = $package[1]
+    $archive = [System.IO.Compression.ZipFile]::Open($target, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem $source -Recurse -File) {
+            $name = $file.FullName.Substring($source.Length + 1).Replace('\', '/')
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally {
+        $archive.Dispose()
     }
-} finally {
-    $archive.Dispose()
+    Write-Output ("{0}  {1} MB  SHA256 {2}" -f (Split-Path $target -Leaf), [math]::Round((Get-Item $target).Length / 1MB, 1), (Get-FileHash $target -Algorithm SHA256).Hash)
 }
-Write-Output ("Duckium-{0}.zip  {1} MB  SHA256 {2}" -f $Version, [math]::Round((Get-Item $zip).Length / 1MB, 1), (Get-FileHash $zip -Algorithm SHA256).Hash)
